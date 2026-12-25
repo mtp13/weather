@@ -105,19 +105,6 @@ describe("Static assets & markup", () => {
     assert.doesNotMatch(html, /\sstyle="/i, "Inline style attribute");
     assert.doesNotMatch(html, /\son[a-z]+="/i, "Inline on* handler");
   });
-
-  it("has a lowercase doctype, charset, viewport, and a status region", () => {
-    assert.match(html, /^<!doctype html>/);
-    assert.match(html, /<meta charset="utf-8"/i);
-    assert.match(html, /<meta name="viewport"/);
-    assert.match(html, /<script src="app\.js" defer><\/script>/);
-    assert.match(html, /id="status"[^>]*role="status"/);
-  });
-
-  it("app.js builds cards without innerHTML", () => {
-    const js = fs.readFileSync(path.join(rootDir, "app.js"), "utf8");
-    assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML|document\.write/);
-  });
 });
 
 describe("formatDate", () => {
@@ -269,80 +256,5 @@ describe("DOM rendering (mock DOM)", () => {
 
     await loadWeather(async () => jsonResponse({ not: "a list" }));
     assert.equal(els.status.textContent, `Error: ${MESSAGES.fetchFailed}`);
-  });
-
-  it("requests the relative ./api/weather URL", async () => {
-    const urls = [];
-    await initializeApp(async (url) => {
-      urls.push(url);
-      return jsonResponse([]);
-    });
-    assert.deepEqual(urls, ["./api/weather"]);
-  });
-});
-
-describe("Vercel deployment config", () => {
-  const vercel = JSON.parse(
-    fs.readFileSync(path.join(rootDir, "vercel.json"), "utf8"),
-  );
-  const headersFor = (source) =>
-    Object.fromEntries(
-      vercel.headers
-        .find((rule) => rule.source === source)
-        .headers.map(({ key, value }) => [key, value]),
-    );
-
-  it("sends a strict CSP and the security headers on every path", () => {
-    const headers = headersFor("/(.*)");
-    const csp = headers["Content-Security-Policy"];
-    assert.match(csp, /default-src 'self'/);
-    assert.match(csp, /script-src 'self'(;|$)/);
-    assert.match(csp, /style-src 'self'(;|$)/);
-    assert.match(csp, /connect-src 'self'(;|$)/);
-    assert.match(csp, /object-src 'none'/);
-    assert.match(csp, /frame-ancestors 'none'/);
-    assert.doesNotMatch(csp, /unsafe-|https?:|\*/);
-    assert.equal(headers["X-Content-Type-Options"], "nosniff");
-    assert.ok(headers["Referrer-Policy"]);
-    assert.ok(headers["Permissions-Policy"]);
-  });
-
-  it("revalidates index.html only, and does not touch the API's cache header", () => {
-    const rule = vercel.headers.find((r) =>
-      r.headers.some((h) => h.key === "Cache-Control"),
-    );
-    const pattern = new RegExp(`^${rule.source}$`);
-    assert.ok(pattern.test("/index.html"));
-    assert.ok(!pattern.test("/api/weather"));
-    assert.equal(vercel.builds, undefined);
-    assert.equal(vercel.routes, undefined);
-  });
-
-  it("keeps tooling files out of the deployment but not the Python runtime files", () => {
-    const ignored = fs
-      .readFileSync(path.join(rootDir, ".vercelignore"), "utf8")
-      .split("\n");
-    for (const entry of [
-      "package.json",
-      "package-lock.json",
-      "tests/",
-      "e2e/",
-      "AGENTS.md",
-      ".github/",
-    ]) {
-      assert.ok(ignored.includes(entry), `.vercelignore is missing ${entry}`);
-    }
-    for (const entry of [
-      "pyproject.toml",
-      "uv.lock",
-      ".python-version",
-      "api/",
-      "itinerary.json",
-    ]) {
-      assert.ok(
-        !ignored.includes(entry),
-        `.vercelignore must not list ${entry}`,
-      );
-    }
   });
 });

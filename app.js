@@ -7,7 +7,6 @@ const MESSAGES = {
   empty: "No weather data available",
   allPast: "Trip dates have passed",
   outOfRange: "Forecast available ~16 days ahead",
-  unavailable: "Forecast unavailable",
   fetchFailed: "Failed to fetch weather data",
 };
 
@@ -72,11 +71,7 @@ function createCard(day) {
       createTemp("low", "↓", "Low", day.min_temp),
     );
   } else {
-    const message =
-      day.status === "out_of_range"
-        ? MESSAGES.outOfRange
-        : MESSAGES.unavailable;
-    temps.append(createElement("span", "unavailable", message));
+    temps.append(createElement("span", "unavailable", MESSAGES.outOfRange));
   }
 
   card.append(
@@ -135,8 +130,6 @@ function bindDomElements() {
 
 function initializeApp(fetchImpl) {
   bindDomElements();
-  if (!listEl || !statusEl) return Promise.resolve();
-
   showStatus(MESSAGES.loading, "loading");
   return loadWeather(fetchImpl);
 }
@@ -147,7 +140,6 @@ if (typeof document !== "undefined") {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    API_URL,
     MESSAGES,
     formatDate,
     upcomingDays,
