@@ -13,7 +13,7 @@ import traceback
 from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -21,6 +21,7 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 FORECAST_DAYS = 16  # The free API's limit
 TIMEOUT_SECONDS = 10
 ITINERARY_FILE = Path(__file__).resolve().parent.parent / "itinerary.json"
+NO_FORECAST = {"daily": {"time": []}}
 CACHE_CONTROL = "public, s-maxage=1800, stale-while-revalidate=3600"
 
 # WMO weather codes, as used by Open-Meteo.
@@ -62,10 +63,6 @@ class ForecastError(Exception):
 
 def load_itinerary(path=ITINERARY_FILE):
     """Read the itinerary, turning each ISO date string into a date"""
-    path = Path(path)
-    if not path.exists():
-        # Fallback in case the deployment runs from the project root.
-        path = Path.cwd() / path.name
     with open(path) as f:
         cities = json.load(f)
     for city in cities:
@@ -118,7 +115,7 @@ def fetch_forecasts(cities, fetch=urlopen_json):
             # Open-Meteo answers bad parameters with 400; retrying won't help.
             if error.code < 500 or attempt == 1:
                 raise ForecastError(f"Open-Meteo returned HTTP {error.code}") from error
-        except (URLError, TimeoutError, OSError) as error:
+        except OSError as error:
             if attempt == 1:
                 raise ForecastError(f"Could not reach Open-Meteo: {error}") from error
 
@@ -130,6 +127,12 @@ def fetch_forecasts(cities, fetch=urlopen_json):
     if not isinstance(data, list) or len(data) != len(cities):
         raise ForecastError("Open-Meteo returned an unexpected response")
     return data
+
+
+def trip_is_over(itinerary, now):
+    """True once every date has passed in every timezone (the last is UTC-12)"""
+    last_today = (now.astimezone(UTC) - timedelta(hours=12)).date()
+    return all(day < last_today for city in itinerary for day in city["dates"])
 
 
 def build_results(itinerary, forecasts, now):
@@ -180,9 +183,13 @@ def build_results(itinerary, forecasts, now):
 def build_response(fetch=urlopen_json, itinerary_path=ITINERARY_FILE, now=None):
     """Return (status code, headers, body bytes) for GET /api/weather"""
     try:
+        now = now or datetime.now(UTC)
         itinerary = load_itinerary(itinerary_path)
-        forecasts = fetch_forecasts(itinerary, fetch=fetch) if itinerary else []
-        results = build_results(itinerary, forecasts, now or datetime.now(UTC))
+        if trip_is_over(itinerary, now):
+            forecasts = [NO_FORECAST] * len(itinerary)
+        else:
+            forecasts = fetch_forecasts(itinerary, fetch=fetch)
+        results = build_results(itinerary, forecasts, now)
     except ForecastError as error:
         print(f"weather: {error}", file=sys.stderr)
         return _json_response(502, {"error": "The weather service is unavailable."})

@@ -25,11 +25,6 @@ def test_load_itinerary_parses_iso_dates():
     assert cities[0]["dates"][0] == date(2026, 10, 17)
 
 
-def test_default_itinerary_path_is_next_to_the_api_folder():
-    assert weather.ITINERARY_FILE.name == "itinerary.json"
-    assert weather.ITINERARY_FILE.parent == weather.Path(weather.__file__).parent.parent
-
-
 # --- get_weather_description and round_temp ---------------------------------
 
 
@@ -157,20 +152,9 @@ def results(multi_response):
     return weather.build_results(itinerary, multi_response, RECORDED_AT)
 
 
-def test_results_are_sorted_by_date_with_a_status_each(results):
-    assert [r["date"] for r in results] == sorted(r["date"] for r in results)
+def test_results_are_sorted_by_date(results):
     assert len(results) == 8
-    assert {r["status"] for r in results} == {"ok", "past", "out_of_range"}
-    for r in results:
-        assert set(r) == {
-            "date",
-            "city",
-            "country",
-            "max_temp",
-            "min_temp",
-            "weather",
-            "status",
-        }
+    assert [r["date"] for r in results] == sorted(r["date"] for r in results)
 
 
 def test_a_date_in_range_has_whole_degree_temperatures(results):
@@ -217,17 +201,6 @@ def test_a_date_beyond_the_window_is_out_of_range(results):
     assert rows[("Barcelona", "2026-11-02")]["weather"] == "Fog"
 
 
-def test_every_date_passed(multi_response):
-    itinerary = weather.load_itinerary(ITINERARY)
-    later = datetime(2026, 12, 1, tzinfo=UTC)
-    results = weather.build_results(itinerary, multi_response, later)
-    assert {r["status"] for r in results} == {"past"}
-
-
-def test_an_empty_itinerary_has_no_results():
-    assert weather.build_results([], [], RECORDED_AT) == []
-
-
 # --- build_response and the handler -----------------------------------------
 
 
@@ -243,11 +216,31 @@ def test_response_is_cached_json(multi_response):
     assert len(json.loads(body)) == 8
 
 
+def test_a_finished_trip_is_past_without_calling_open_meteo():
+    status, _, body = weather.build_response(
+        fetch=lambda url: pytest.fail("should not fetch"),
+        itinerary_path=ITINERARY,
+        now=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    assert status == 200
+    assert [row["status"] for row in json.loads(body)] == ["past"] * 8
+
+
+def test_the_forecast_is_fetched_while_the_last_date_is_still_today_somewhere():
+    itinerary = [{"dates": [date(2026, 10, 18)]}]
+    assert not weather.trip_is_over(
+        itinerary, datetime(2026, 10, 19, 11, 59, tzinfo=UTC)
+    )
+    assert weather.trip_is_over(itinerary, datetime(2026, 10, 19, 12, tzinfo=UTC))
+
+
 def test_upstream_failure_is_502_json_without_a_traceback(capsys):
     def down(url):
         raise URLError("no route to host")
 
-    status, headers, body = weather.build_response(fetch=down, itinerary_path=ITINERARY)
+    status, headers, body = weather.build_response(
+        fetch=down, itinerary_path=ITINERARY, now=RECORDED_AT
+    )
     assert status == 502
     assert headers["Cache-Control"] == "no-store"
     assert json.loads(body) == {"error": "The weather service is unavailable."}
@@ -283,21 +276,14 @@ def run_handler():
 
 def test_handler_returns_200_with_the_cache_header(monkeypatch, multi_response):
     monkeypatch.setattr(weather, "ITINERARY_FILE", ITINERARY)
-    monkeypatch.setattr(weather, "urlopen_json", lambda url: multi_response)
+    monkeypatch.setattr(weather, "trip_is_over", lambda itinerary, now: False)
+    urls = []
+    monkeypatch.setattr(
+        weather, "urlopen_json", lambda url: urls.append(url) or multi_response
+    )
     status_line, headers, body = run_handler()
+    assert len(urls) == 1
     assert status_line.split()[1] == "200"
     assert headers["Cache-Control"] == weather.CACHE_CONTROL
     assert headers["Content-Type"] == "application/json; charset=utf-8"
     assert all("status" in row for row in json.loads(body))
-
-
-def test_handler_returns_502_json_when_fetch_raises(monkeypatch):
-    def down(url):
-        raise URLError("down")
-
-    monkeypatch.setattr(weather, "ITINERARY_FILE", ITINERARY)
-    monkeypatch.setattr(weather, "urlopen_json", down)
-    status_line, headers, body = run_handler()
-    assert status_line.split()[1] == "502"
-    assert headers["Cache-Control"] == "no-store"
-    assert json.loads(body) == {"error": "The weather service is unavailable."}

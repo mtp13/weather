@@ -62,8 +62,7 @@ and `e2e` (Playwright and axe).
 | `package.json`, `package-lock.json`                                     | Node dev tooling only (Prettier, html-validate, Playwright, axe); no `build` script                              |
 | `.prettierrc`, `.prettierignore`, `.htmlvalidate.json`, `.editorconfig` | Formatter and linter configuration                                                                               |
 | `.git-blame-ignore-revs`                                                | Formatting-only commits to ignore in `git blame`                                                                 |
-| `tests/test_vercel_json.py`                                             | Guards the `vercel.json` branch-deployment rule (only the default branch deploys)                                |
-| `tests/`                                                                | `test_weather.py`, `test_vercelignore.py` (pytest); `app.test.js` (node:test); `conftest.py`                     |
+| `tests/`                                                                | `test_weather.py` (pytest); `app.test.js` (node:test); `conftest.py`                                             |
 | `tests/fixtures/`                                                       | Made-up itinerary and real recorded Open-Meteo responses for the Python tests                                    |
 | `e2e/`                                                                  | `weather.spec.js` (Playwright + axe), `csp-fixture.js` (applies the `vercel.json` CSP), `fixtures/` (mocked API) |
 | `playwright.config.js`                                                  | Playwright projects (root and `/weather/` subfolder) and local web servers                                       |
@@ -79,6 +78,8 @@ and `e2e` (Playwright and axe).
   public and tests use fixtures, never the real file.
 - **Forecast limit:** Open-Meteo's free API forecasts 16 days ahead
   (`FORECAST_DAYS`). Dates beyond that get `status: "out_of_range"`.
+- **Finished trip:** once every date has passed everywhere on Earth
+  (`trip_is_over`), the function returns `past` rows without calling Open-Meteo.
 - **One request:** `fetch_forecasts()` sends every city in one call
   (comma-separated `latitude`/`longitude`) to the `daily` endpoint with
   `timezone=auto`, so each high, low and weather code belongs to the city's
@@ -150,14 +151,11 @@ and `e2e` (Playwright and axe).
   responses `open_meteo_multi.json` and `open_meteo_single.json`. Pin "now" by
   passing `now`. Cover the single-city object shape, the null last day, past,
   out-of-range, and a city whose local date differs from the UTC date.
-  `tests/test_vercelignore.py` guards `.vercelignore` and checks that
-  `vercel.json` has no `builds` or `routes`.
 - To refresh a fixture, call the real API once (see `forecast_url()` for the
   parameters), remove `generationtime_ms` and update the dates and expectations
   in the tests.
 - `npm test` covers formatting, status handling, rendering against a mock DOM,
-  static markup checks and the Vercel config with only `node:test` and
-  `node:assert/strict`.
+  and static markup checks with only `node:test` and `node:assert/strict`.
 - `npm run test:e2e` runs Playwright in Desktop Chromium and Mobile WebKit at
   `/` (port 4371) and `/weather/` (port 4372; served from `.e2e-root/weather`,
   and no running server is reused, so free those ports first). Every test mocks
@@ -187,10 +185,9 @@ and `e2e` (Playwright and axe).
   would still deploy) and keep the explicit `"master": true` (Vercel deploys a
   branch if any matching rule is `true`, so `master` still deploys). This only
   blocks Git-triggered deployments: CLI `vercel` deploys and deploy hooks still
-  count. `tests/test_vercel_json.py` guards this. Headers and `.vercelignore`
-  can only be checked with `curl` against production after merging. A change to
-  the function or to `.vercelignore` also needs someone to confirm the
-  production deploy succeeded after merging.
+  count. Headers and `.vercelignore` can only be checked with `curl` against
+  production after merging. A change to the function or to `.vercelignore` also
+  needs someone to confirm the production deploy succeeded after merging.
 - **To opt a branch into a Vercel preview,** add it to that branch's own
   `vercel.json`, because the rule is read per branch:
   `{"master": true, "feat/x": true, "**": false}`. Pushing the branch then

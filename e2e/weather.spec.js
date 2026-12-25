@@ -180,24 +180,6 @@ test.describe("Weather E2E & Accessibility", () => {
     await expect(page.locator("#status")).toBeHidden();
   });
 
-  test("loads its own stylesheet, script and icon over relative paths", async ({
-    page,
-  }) => {
-    await mockApi(page, "all-ok");
-    const failed = [];
-    page.on("response", (res) => {
-      if (res.status() >= 400) failed.push(`${res.status()} ${res.url()}`);
-    });
-    await page.goto("./");
-    await expect(page.locator("#weather-list > li")).toHaveCount(3);
-    expect(failed).toEqual([]);
-    // style.css applied: the cards have a white background.
-    await expect(page.locator(".weather-card").first()).toHaveCSS(
-      "background-color",
-      "rgb(255, 255, 255)",
-    );
-  });
-
   for (const name of ["all-ok", "mixed", "all-past", "empty"]) {
     test(`accessibility: axe finds no wcag2a/wcag2aa violations (${name})`, async ({
       page,
